@@ -1,0 +1,55 @@
+{
+  "manifest_version": 3,
+  "name": "BurnTheTiktok",
+  "description": "__MSG_description__",
+  "version": "0.9.0",
+  "permissions": [
+    "storage",
+    "alarms",
+    "tabHide",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.tiktok.com/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  },
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "BurnTheTiktok",
+    "default_icon": {
+      "16": "flame-small.svg",
+      "32": "flame-chat.svg"
+    }
+  },
+  "icons": {
+    "16": "flame-small.svg",
+    "32": "flame-chat.svg",
+    "48": "flame-chat.svg",
+    "96": "flame-chat.svg",
+    "128": "flame-chat.svg"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "autotiktok@local.invalid",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": [
+          "personalCommunications"
+        ]
+      }
+    }
+  },
+  "default_locale": "en",
+  "incognito": "not_allowed"
+}

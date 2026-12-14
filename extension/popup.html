@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>BurnTheTiktok</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="popup.js"></script>
+</head>
+<body class="popup">
+  <template id="flame">
+    <span class="flame" role="img">
+      <svg viewBox="0 0 32 36" aria-hidden="true">
+        <g class="blaze">
+          <path class="coal" d="M16 32C9 32 5 27 5 21C5 17 7 14 10 11C10 14 11 16 12 17C15 12 16 8 14 3C20 6 24 12 22 18C24 17 25 15 25 13C30 22 26 32 16 32Z"/>
+          <path class="heart" d="M16 32C11 32 8.5 28 9 24C9.3 22 10 20 12 19C12 21 13 22 14 23C17 20 18 16 17 12C21 16 24 21 23 26C22 30 19 32 16 32Z"/>
+          <path class="core" d="M16 31.7C13 31.7 12 29 13 27C14 25 16 24 16 21C18 23 20 26 19.5 28C19 31 18 31.7 16 31.7Z"/>
+        </g>
+        <circle class="cinder" cx="11" cy="14" r="1.5"/>
+        <circle class="cinder" cx="21" cy="12" r="1.2"/>
+        <g class="sparks">
+          <circle cx="16" cy="21" r="1.6"/>
+          <circle cx="16" cy="21" r="1.3"/>
+          <circle cx="16" cy="21" r="1.9"/>
+          <circle cx="16" cy="21" r="1.5"/>
+          <circle cx="16" cy="21" r="1.2"/>
+          <circle cx="16" cy="21" r="1.6"/>
+          <circle cx="16" cy="21" r="1.4"/>
+          <circle cx="16" cy="21" r="1.3"/>
+          <path d="M16 16Q16.6 20.4 20 21Q16.6 21.6 16 26Q15.4 21.6 12 21Q15.4 20.4 16 16Z"/>
+          <path d="M16 17Q16.5 20.5 19 21Q16.5 21.5 16 25Q15.5 21.5 13 21Q15.5 20.5 16 17Z"/>
+        </g>
+      </svg>
+    </span>
+  </template>
+  <header>
+    <div class="brand"><img id="logo" src="flame-chat.svg" width="24" height="24" alt="">BurnTheTiktok</div>
+    <button id="options" class="icon" title="Настройки" data-label="Настройки|Settings" aria-label="Настройки">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9.6 3.8Q10 2 12 2t2.4 1.8l.4 1.1 2.1 1.2 1.3-.2q1.6-.4 2.5 1.2 1 1.7-.2 3l-.9 1v2l.9 1q1.2 1.3.2 3-1 1.6-2.5 1.2l-1.3-.3-2.1 1.2-.4 1.1Q14 22 12 22t-2.4-1.7l-.4-1.1L7.1 18l-1.3.3q-1.6.4-2.5-1.2-1-1.7.2-3l.9-1v-2l-.9-1q-1.2-1.3-.2-3 1-1.6 2.5-1.2l1.3.2 2.1-1.2Z"/>
+        <circle cx="12" cy="12" r="3.5"/>
+      </svg>
+    </button>
+  </header>
+  <section id="welcome" hidden>
+    <h1 data-en="Who should get a message?">Кому написать?</h1>
+    <p data-en="Choose up to five friends in Settings">Выбери до пяти друзей в настройках</p>
+    <button class="primary" id="setup" data-en="Choose friends">Выбрать друзей</button>
+  </section>
+  <main id="dashboard" hidden>
+    <div class="line heading"><h1 data-en="Friends">Друзья</h1><span class="meta" id="count"></span></div>
+    <div id="rows" role="group" data-label="Получатели|Recipients" aria-label="Получатели"></div>
+    <label class="composer">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.3-5.8L15.7 3.8a3.15 3.15 0 0 1 4.5 4.5L9.8 18.7 4 20ZM14 5.5l4.5 4.5M14 20h6"/></svg>
+      <input id="message" aria-describedby="hint" type="text" dir="auto" value="🔥" autocomplete="off" spellcheck="false"
+        data-label="Сообщение|Message" aria-label="Сообщение" placeholder="🔥">
+    </label>
+    <div class="send-actions">
+      <button id="send" class="primary" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.3 9.2 19.9 3q1.5-.5 1.1 1.1L16.8 21q-.3 1.3-1.2.3l-5.1-6.8-7.3-4q-1.3-.8.1-1.3ZM10.5 14.5l5.2-5.3M7 17l-3.5 3.5"/></svg>
+        <span id="label">Зажечь</span>
+      </button>
+      <button id="auto" type="button" aria-pressed="false" aria-describedby="auto-info" disabled>
+        <span class="toggle" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m4.5 8.3 2.3 2.4 4.8-5.2"/></svg></span><span data-en="Auto">Авто</span>
+      </button>
+    </div>
+    <span id="auto-info" hidden data-en="When enabled, Auto sends this message once a day when Firefox opens.">Если включить «Авто», при открытии Firefox сообщение будет отправляться раз в день.</span>
+    <p id="hint" class="warn" role="status" hidden></p>
+  </main>
+  <p id="notice" role="status" hidden></p>
+</body>
+</html>

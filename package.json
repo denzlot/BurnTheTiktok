@@ -1,0 +1,42 @@
+{
+  "name": "burnthetiktok",
+  "version": "0.9.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "test": "vitest run --dir tests",
+    "test:firefox": "npm run build && node tests/firefox.mjs",
+    "measure:firefox": "node tests/firefox.mjs --measure",
+    "lint:extension": "web-ext lint --source-dir dist --warnings-as-errors",
+    "package": "npm run build && npm run lint:extension && web-ext build --source-dir dist --artifacts-dir artifacts --overwrite-dest && node scripts/source.mjs && node scripts/verify.mjs",
+    "start": "npm run build && web-ext run --source-dir dist"
+  },
+  "devDependencies": {
+    "@types/firefox-webext-browser": "143.0.1",
+    "draft-js": "0.11.7",
+    "fflate": "0.8.4",
+    "geckodriver": "8.0.0",
+    "jsdom": "29.1.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "selenium-webdriver": "4.51.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vitest": "5.1.2",
+    "web-ext": "10.10.0"
+  },
+  "overrides": {
+    "draft-js": {
+      "immutable": "3.8.4"
+    },
+    "css-what": "8.1.0",
+    "multimatch": {
+      "minimatch": "11.0.13"
+    }
+  }
+}

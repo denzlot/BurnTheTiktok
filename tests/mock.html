@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8">
+<body>
+<div data-e2e="dm-new-conversation-list"></div>
+<section></section>
+<script src="/editor.js"></script>
+<script>
+const scenario = 'SCENARIO';
+window.addEventListener('error', e => fetch('/info?error='+encodeURIComponent(e.message)));
+const owner = scenario === 'other' ? '8888888' : '9999999';
+const list = document.querySelector('div');
+const panel = document.querySelector('section');
+function tag(name, text = '', type = 'div') {
+  const item = document.createElement(type);
+  item.dataset.e2e = 'dm-new-' + name;
+  item.textContent = text;
+  return item;
+}
+const names = ['Алексей','Даша','Михаил','Саша','Арина','Олег'];
+if (scenario === 'variants') names[0] = '\u0652';
+function addLine(container, text, mine) {
+  const msg = tag('chat-item');
+  const body = document.createElement('span');
+  body.className = 't--DivMessageHorizontalContainer';
+  body.style.display = 'flex';
+  body.style.flexDirection = mine ? 'row-reverse' : 'row';
+  body.textContent = text;
+  msg.append(body);
+  container.append(msg);
+  return msg;
+}
+function openChat(row, n, name) {
+  for (const other of list.children) other.setAttribute('aria-selected', String(row === other));
+  const history = tag('message-list');
+  if (scenario === 'wrongPane') history.dataset.conversationId = '0:1:9999999:1234501';
+  history.append(tag('time-separator', '2020-05-01 11:15'));
+  addLine(history, '🔥', true);
+  addLine(history, 'Входящее', false);
+  if (scenario === 'variants') {
+    if (n === 0) {
+      history.replaceChildren();
+      const m = tag('chat-item','Видео');
+      m['__reactFiber$test'] = {return:{memoizedProps:{message:{sender:owner, createdAt:new Date(), conversationId:row.id.slice(17)}}}};
+      history.append(m);
+    } else if (n === 1) {
+      const m = addLine(history, 'С телефона', true);
+      m.prepend(tag('time-separator','Сегодня в 00:00'));
+    } else {
+      history.replaceChildren();
+      const m = tag('chat-item', 'Старый стикер');
+      m.dataset.timestamp = '1717441200000';
+      m.dataset.senderId = owner;
+      history.append(m);
+    }
+  }
+  if (scenario === 'unreadable') {
+    history.replaceChildren(tag('time-separator','Другая дата'));
+    addLine(history, 'Неизвестная дата', true);
+  }
+  if (scenario === 'videos') {
+    history.replaceChildren();
+    history.style.cssText = 'display:flex;flex-direction:column-reverse;width:500px';
+    const [count,dates] = [[3,3],[20,12],[20,10]][n];
+    for (let i=0; i<count; i++) {
+      const m = addLine(history,'Входящее',false);
+      if (i===0) {
+        const card = document.createElement('a');
+        card.href = '/@artist/video/42';
+        card.style.cssText = 'display:block;width:110px;margin-left:auto;height:160px';
+        card.innerHTML = '<time datetime="2020-05-01T10:00:00Z">Видео</time>';
+        const warning = tag('message-error');
+        warning.hidden = true;
+        m.firstElementChild.replaceChildren(card,warning);
+      }
+      if (i<dates) {
+        const t = tag('time-separator','Сегодня');
+        t.dataset.timestamp = String(Date.now());
+        history.append(t);
+      }
+    }
+  }
+  if (scenario === 'existing' || n === 2 && scenario === 'normal') {
+    history.append(tag('time-separator', 'Сегодня'));
+    addLine(history, 'С телефона', true);
+  }
+  const input = tag('input-editor');
+  const edit = document.createElement('div');
+  edit.contentEditable = 'true';
+  if (scenario === 'focusDraft') {
+    edit.dataset.testFocus = 'true';
+    edit.onfocus = () => { edit.textContent = 'Сохранённый черновик'; };
+  }
+  if (scenario === 'draft') edit.textContent = 'Не затирай меня';
+  input.append(edit);
+  const btn = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  btn.dataset.e2e = 'dm-new-send-btn';
+  edit.onpaste = event => {
+    event.preventDefault();
+    edit.textContent = event.clipboardData.getData('text/plain');
+    if (scenario === 'changed') row.setAttribute('aria-selected','false');
+    input.append(btn);
+  };
+  btn.addEventListener('click', () => {
+    const text = edit.textContent;
+    if (scenario === 'stickyIcon') {
+      edit.textContent = '';
+      const bubble = addLine(history, text, true);
+      const icon = tag('icon', '!');
+      icon.dataset.e2e = 'dm-warning';
+      bubble.append(icon);
+      // The generic marker remains visible, even after the mock accepts the send.
+      fetch('/delay/1').then(() => {
+        if (!history.isConnected || row.getAttribute('aria-selected') !== 'true') return;
+        fetch('/event', { method:'POST', body: JSON.stringify({ n, text, hidden:document.hidden }) });
+      });
+      return;
+    }
+    if (scenario === 'delayed') {
+      edit.textContent = '';
+      // These warnings can appear while a successful send is in flight.
+      const notice = tag('tip');
+      notice.dataset.e2e = 'dm-warning';
+      notice.setAttribute('aria-invalid','true');
+      history.append(notice);
+      const bubble = addLine(history, text, true);
+      const placeholder = tag('wrapper');
+      placeholder.style.display = 'none';
+      placeholder.append(tag('message-error'));
+      bubble.append(placeholder);
+      if (n === 1) bubble.dataset.sendStatus = 'sending';
+      if (n === 2) bubble.dataset.sendStatus = 'failed';
+      fetch('/delay/' + n).then(() => {
+        // A switch or a closed tab cancels the delayed operation.
+        if (!history.isConnected || row.getAttribute('aria-selected') !== 'true') return;
+        if (n !== 0) bubble.dataset.sendStatus = 'sent';
+        fetch('/event', { method:'POST', body: JSON.stringify({ n, text, hidden:document.hidden }) });
+      });
+      return;
+    }
+    fetch('/event', { method:'POST', body: JSON.stringify({ n, text, hidden:document.hidden, loaded:document.readyState === 'complete' }) });
+    list.prepend(row);
+    if (scenario === 'lost') return;
+    edit.textContent = '';
+    if (scenario === 'fieldOnly') return;
+    if (scenario === 'repaint') {
+      edit.replaceWith(edit.cloneNode(false));
+      const newRow = tag('chat-item','');
+      newRow.dataset.outgoing = 'true';
+      newRow.innerHTML = '<img alt="fire">';
+      history.append(newRow);
+      return;
+    }
+    if (scenario === 'rejected') {
+      const bubble = addLine(history, text, true);
+      bubble.append(tag('message-error','Сбой'));
+      return;
+    }
+    history.append(tag('time-separator','Сегодня'));
+    const sent = addLine(history, text, true);
+    if (scenario === 'unreadable') {
+      const emoji = document.createElement('img');
+      emoji.alt = text;
+      sent.firstElementChild.replaceChildren(emoji);
+    }
+  });
+  const title = tag('chat-nickname', scenario === 'variants' && n === 0 ? '\u200f\u25cc\u0652' : name);
+  if (scenario === 'variants' && n === 2) {
+    // The title, selected row and pane id update before the new transcript.
+    const previous = panel.querySelector('[data-e2e="dm-new-message-list"]');
+    previous.dataset.conversationId = row.id.slice(17);
+    panel.replaceChildren(title,previous,input);
+    setTimeout(() => previous.replaceChildren(...history.childNodes), 120);
+  } else if (scenario === 'draftjs') {
+    const root = document.createElement('div');
+    panel.replaceChildren(title, history, root);
+    window.compose(root, text => {
+      fetch('/event', { method:'POST', body: JSON.stringify({ n, text, hidden:document.hidden }) });
+      history.append(tag('time-separator','Сегодня'));
+      addLine(history, text, true);
+    });
+  } else panel.replaceChildren(title, history, input);
+}
+if (scenario === 'captcha') document.body.id = 'captcha_container';
+if (scenario === 'login') document.body.dataset.e2e = 'login-modal';
+names.forEach((value,i) => {
+  if (scenario === 'missing' && i === 0) return;
+  const name = scenario === 'twins' && i === 1 ? names[0] : value;
+  const row = tag('conversation-item');
+  row.id = 'more-action-icon-0:1:' + owner + ':' + (1234500 + i);
+  if (scenario === 'variants' && i === 0) row.setAttribute('aria-selected','true');
+  row.append(tag('conversation-nickname', name));
+  row.onclick = () => openChat(row, i, name);
+  list.append(row);
+});
+const group = tag('conversation-item');
+group.id = 'more-action-icon-12345678901234';
+group.append(tag('conversation-nickname','Группа'));
+list.append(group);
+if (scenario === 'delayed' || scenario === 'oneRow') {
+  const pending = [...list.children].slice(1);
+  for (const el of pending) el.remove();
+  if (scenario === 'delayed') fetch('/delay/contacts').then(() => list.append(...pending));
+}
+if (scenario === 'slow') {
+  list.remove();
+  setTimeout(() => document.body.prepend(list),9500);
+}
+if (scenario === 'slowMedia') {
+  const image = new Image();
+  image.src = '/late-image';
+  document.body.append(image);
+}
+</script>
+</body></html>
