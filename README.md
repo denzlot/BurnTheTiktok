@@ -4,7 +4,7 @@ Send a 🔥 or your own message to up to five TikTok friends without opening the
 
 [English privacy policy](PRIVACY.en.md) · [Конфиденциальность](PRIVACY.md) · [Инструкция на русском](#как-отправлять) · [Support](https://github.com/denzlot/BurnTheTiktok/issues) · [MIT](LICENSE)
 
-![BurnTheTiktok popup with example contacts and local day counts](docs/popup.png)
+<img src="docs/popup.png" width="348" alt="BurnTheTiktok in English with sample friends and local day counts">
 
 Please keep account names, messages, credentials and session information out of public issues.
 
