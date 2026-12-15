@@ -30,6 +30,7 @@ function addLine(container, text, mine) {
   return msg;
 }
 function openChat(row, n, name) {
+  if (scenario === 'reloadSecond' && n === 1) return location.reload();
   for (const other of list.children) other.setAttribute('aria-selected', String(row === other));
   const history = tag('message-list');
   if (scenario === 'wrongPane') history.dataset.conversationId = '0:1:9999999:1234501';
@@ -102,6 +103,11 @@ function openChat(row, n, name) {
   };
   btn.addEventListener('click', () => {
     const text = edit.textContent;
+    if (scenario === 'reloadOnClick') {
+      fetch('/event', { method:'POST', body: JSON.stringify({ n, text, hidden:document.hidden }) })
+        .then(() => fetch('/delay/2')).then(() => location.reload());
+      return;
+    }
     if (scenario === 'stickyIcon') {
       edit.textContent = '';
       const bubble = addLine(history, text, true);

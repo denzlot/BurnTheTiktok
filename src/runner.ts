@@ -1,6 +1,7 @@
 import { localDate, markSent, messageFor, reserve, validText, validateFriends, type Command, type Job, type Result, type State, type Task } from './model';
 import { active, closeOwnedTab, fault, manifest, messagesUrl, persist, saveSettings, Problem, record, state, type Report } from './runtime';
 import { origin } from './access';
+import { sel } from './dom';
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const missingLogin = 'T10 · Не открылась страница сообщений. Проверь вход в обычном окне Firefox.';
@@ -63,10 +64,14 @@ function navigate(id: number) {
   });
 }
 
-async function openInbox(): Promise<number> {
-  await progress('T01 · Создаю вкладку сообщений');
+async function checkAccess() {
   if (!await browser.permissions.contains({ origins: [origin] }))
     throw new Problem('F01 · Доступ к сайту отозван. Проверь разрешения Firefox.');
+}
+
+async function openInbox(): Promise<number> {
+  await progress('T01 · Создаю вкладку сообщений');
+  await checkAccess();
   const tab = await browser.tabs.create({ windowId: job.windowId, active: false, url: 'about:blank', muted: true });
   const id = tab.id!;
   job.tabId = id;
@@ -75,21 +80,78 @@ async function openInbox(): Promise<number> {
   if (!hidden.includes(id)) throw new Problem('Firefox не разрешил скрыть вкладку.');
   await progress('T03 · Загружаю страницу сообщений');
   await navigate(id);
+  return id;
+}
+
+const unstable = 'T09 · Страница сообщений постоянно перезагружается или не отвечает. Проверь её в Firefox.';
+const inaccessible = 'T07 · Нет доступа к загруженной странице. Проверь сеть, вход и блокировки сайта.';
+class Disconnected extends Problem {}
+class LoadingPage extends Disconnected {}
+
+// Firefox serializes this function into the isolated top frame. Only watch
+// for the structure of a chat row or a sign-in/challenge screen, never text.
+function watchInbox(expectedOrigin: string, selector: string) {
+  return new Promise<'ready'|'left'>(resolve => {
+    const observer = new MutationObserver(check);
+    function done(result: 'ready'|'left') {
+      observer.disconnect();
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('offline', check);
+      document.removeEventListener('visibilitychange', check);
+      resolve(result);
+    }
+    function leave() { done('left'); }
+    function check() {
+      if (location.origin !== expectedOrigin || !/^\/messages\/?$/.test(location.pathname) ||
+          !document.hidden || !navigator.onLine || document.querySelector(selector)) done('ready');
+    }
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('offline', check);
+    document.addEventListener('visibilitychange', check);
+    observer.observe(document, {subtree:true, childList:true, characterData:true, attributeFilter:['data-e2e','id','src']});
+    check();
+  });
+}
+
+// The initial /messages document may be replaced before TikTok renders its
+// list. Keep the deadline in the runner, independent of the page's timers.
+async function waitForInbox(id: number) {
+  await checkTab(id);
+  const row = sel.list + ' ' + sel.row + '[id*="0:1:"] ' + sel.name + ':not(:empty)';
+  const selector = [row,sel.login,sel.captcha].join(',');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const frames = await Promise.race([
+      browser.scripting.executeScript({
+        target:{tabId:id,frameIds:[0]}, injectImmediately:true, func:watchInbox, args:[__ORIGIN__,selector]
+      }).catch(() => []),
+      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 12000); })
+    ]);
+    if (!frames) {
+      await checkAccess();
+      await checkTab(id);
+      return false;
+    }
+    const frame = frames.find(item => item.frameId === 0);
+    if (!frame || frame.error != null) throw new LoadingPage(inaccessible);
+    if (await frame.result !== 'ready') throw new LoadingPage(unstable);
+    return true;
+  } finally { clearTimeout(timer); }
+}
+
+async function connect(id: number) {
   await checkTab(id);
   await progress('T04 · Подключаюсь к странице сообщений');
-  try {
-    await browser.scripting.executeScript({target:{tabId:id}, injectImmediately:true, files:['bridge-' + __BUILD__ + '.js']});
-  } catch {
-    if (!await browser.permissions.contains({origins:[origin]}))
-      throw new Problem('F01 · Доступ к сайту отозван. Проверь разрешения Firefox.');
-    await checkTab(id);
-    throw new Problem('T07 · Нет доступа к загруженной странице. Проверь сеть, вход и блокировки сайта.');
-  }
+  const results = await browser.scripting.executeScript({
+    target:{tabId:id,frameIds:[0]}, injectImmediately:true, files:['bridge-' + __BUILD__ + '.js']
+  }).catch(() => []);
+  const frame = results.find(item => item.frameId === 0);
+  if (!frame || frame.error != null)
+    throw new Disconnected(inaccessible);
   const version = await send(id, { op: 'version' });
   if (version.kind !== 'version' || version.value !== __BUILD__ || manifest.version !== __BUILD__)
     throw new Problem('Версии скриптов различаются. Обнови BurnTheTiktok в about:debugging.');
   await progress('T05 · Связь со страницей установлена');
-  return id;
 }
 
 async function send(id: number, command: Command): Promise<Result> {
@@ -97,31 +159,60 @@ async function send(id: number, command: Command): Promise<Result> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const reply = await Promise.race([
-      browser.tabs.sendMessage(id, command, { frameId: 0 }),
+      browser.tabs.sendMessage(id, command, { frameId: 0 }).catch(() => undefined),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Problem('TikTok долго не отвечает. Операция остановлена.')), 65000);
       })
     ]) as Result | undefined;
-    if (!reply) throw new Problem('Страница TikTok изменилась. Проверь вход.');
+    if (!reply) throw new Disconnected(unstable);
     return reply;
+  } catch (error) {
+    // The click may already have reached TikTok, even without an S04 acknowledgement.
+    if (command.op === 'commit') return {kind:'failure',uncertain:true,fatal:true,
+      reason:'S06 · Ответ потерян во время отправки. Перед повтором проверь чат.'};
+    throw error;
   } finally { clearTimeout(timer); }
 }
 
-// Only retry a read-only operation before the first commit. A missing reply
-// after a click must never cause a second click.
-async function firstRead(id: number, command: Extract<Command,{op:'discover'|'prepare'}>) {
-  const reply = await send(id, command);
+type ReadCommand = Extract<Command,{op:'discover'|'prepare'}>;
+
+// A reload can replace the document after T05, even at the same URL.
+// Only reconnect for operations that cannot type or submit a message.
+async function read(id: number, command: ReadCommand, freshTab = false): Promise<Result> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      if (freshTab || attempt > 0) {
+        if (!await waitForInbox(id))
+          return {kind:'failure',incomplete:true,fatal:true,reason:'A10 · Не загрузился список чатов'};
+        await connect(id);
+      }
+      await progress(command.op === 'discover' ? 'Загружаю список личных чатов…' : 'C01 · Открываю диалог');
+      return await send(id, command);
+    } catch (error) {
+      if (!(error instanceof Disconnected)) throw error;
+      await checkAccess();
+      await checkTab(id);
+      if (attempt >= 2) throw error;
+      // Keep transient navigation details in diagnostics. The task is still loading.
+      await record(report,prefix + (error instanceof LoadingPage ?
+        'T11 · Жду готовности списка чатов' : 'T08 · Связь прервалась. Подключаюсь заново'));
+    }
+  }
+}
+
+// An incomplete list, unlike a lost connection, can require a fresh page.
+async function firstRead(id: number, command: ReadCommand) {
+  const reply = await read(id, command, true);
   if (reply.kind !== 'failure' || !reply.incomplete) return {id,reply};
   await progress('A15 · ' + reply.reason + '. Обновляю список один раз');
   await closeOwnedTab(id);
   job.tabId = undefined;
   const fresh = await openInbox();
-  return {id:fresh,reply:await send(fresh,command)};
+  return {id:fresh,reply:await read(fresh,command,true)};
 }
 
 async function discover(current: State) {
   const id = await openInbox();
-  await progress('Загружаю список личных чатов…');
   const {reply} = await firstRead(id, { op: 'discover', owner: current.owner });
   if (reply.kind === 'failure') throw new Problem(reply.reason);
   if (reply.kind !== 'inbox') throw new Problem('Не удалось получить список друзей.');
@@ -146,7 +237,6 @@ async function run(current: State, req: Exclude<Task,{kind:'discover'}>) {
     job.index = i+1;
     job.recipient = friend.id;
     prefix = '[' + (i+1) + '/' + queue.length + '] ';
-    await progress('C01 · Открываю диалог');
     const prepare = {op:'prepare' as const,owner:current.owner,friend};
     let result: Result;
     let date: string | undefined;
@@ -154,7 +244,7 @@ async function run(current: State, req: Exclude<Task,{kind:'discover'}>) {
       const first = await firstRead(tab,prepare);
       tab = first.id;
       result = first.reply;
-    } else result = await send(tab,prepare);
+    } else result = await read(tab,prepare);
     if (result.kind === 'ready') {
       current.entries[friend.id] = {status:'unknown',detail:'Операция прервалась. Возможна повторная отправка'};
       await Promise.all([persist(current),progress('S01 · Отправляю сообщение')]);

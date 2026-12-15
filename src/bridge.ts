@@ -291,8 +291,14 @@ async function execute(command: Command): Promise<Result> {
   }
 }
 
-browser.runtime.onMessage.addListener((command: Command, sender) => {
-  if (sender.id === browser.runtime.id && sender.url === browser.runtime.getURL('runner-' + __BUILD__ + '.html'))
-    return execute(command);
-  return undefined;
-});
+// Reconnecting to an unchanged document must not register another handler.
+// This flag lives in the extension's isolated world, never in the page DOM.
+const scope = globalThis as typeof globalThis & { burnTheTiktokBridge?: string };
+if (scope.burnTheTiktokBridge !== __BUILD__) {
+  browser.runtime.onMessage.addListener((command: Command, sender) => {
+    if (sender.id === browser.runtime.id && sender.url === browser.runtime.getURL('runner-' + __BUILD__ + '.html'))
+      return execute(command);
+    return undefined;
+  });
+  scope.burnTheTiktokBridge = __BUILD__;
+}

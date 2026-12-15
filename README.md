@@ -17,6 +17,8 @@ Please keep account names, messages, credentials and session information out of 
 
 The extension opens temporary hidden tabs. TikTok can mark chats as read. Counts track consecutive days when the extension observed an outgoing message. Delivery and the official TikTok streak cannot be verified. TikTok may restrict accounts for automation. This independent project is unaffiliated with TikTok.
 
+The extension waits for the chat list before connecting. T11 in diagnostics means the page is still loading. If the connection drops later, the extension can reconnect up to twice in the same tab (T08) before sending. If you see S06, the site may already have received the message. The extension stops and keeps the daily attempt recorded. Check the chat before sending again.
+
 ## Reproducible build for Mozilla reviewers
 
 Tested on Windows with Node.js 24.14.1 and npm 11.12.1. From the extracted source directory run
@@ -39,9 +41,9 @@ Compare the **contents** of `dist/` with the unpacked extension ZIP. TypeScript 
 
 Firefox Desktop 142 и новее. Один аккаунт, до пяти друзей. При первом запуске расширение выберет русский для русскоязычного Firefox, в остальных случаях — английский. Выбор сохраняется. Его можно изменить вверху страницы настроек.
 
-## Обновление до 0.9.0
+## Обновление до 0.9.2
 
-Закрой старую страницу настроек. Если расширение загружено из dist, в `about:debugging#/runtime/this-firefox` нажми **«Обновить»** в карточке BurnTheTiktok. Друзья, текст и настройки из 0.8.0 сохранятся.
+Закрой старую страницу настроек. Если расширение загружено из dist, в `about:debugging#/runtime/this-firefox` нажми **«Обновить»** в карточке BurnTheTiktok. Сохранённые друзья, текст и настройки из 0.8.0, 0.9.0 и 0.9.1 останутся на месте. Открой настройки заново и проверь номер версии внизу. Кнопка «Загрузить чаты» проверит подключение без отправки сообщений.
 
 **Если раньше пустое поле приостанавливало «Авто», после обновления оно означает 🔥.** Для отключения автоотправки выключи «Авто».
 
@@ -112,6 +114,12 @@ Firefox Desktop 142 и новее. Один аккаунт, до пяти дру
 Открой настройки и разверни **«Диагностика Firefox»**. При отсутствии разрешения на сайт нажми **«Разрешить доступ к TikTok»**. Последний технический отчёт хранится в текущей сессии. «Скопировать отчёт» копирует его в буфер обмена без отправки по сети.
 
 Коды A и T относятся к запуску и загрузке сайта. A10–A14 показывают, каких данных не хватило для проверки аккаунта, A15 означает повторную загрузку списка до отправки. C и D относятся к выбору адресата. S04 означает нажатие кнопки на сайте. S05 показывает время ожидания и состояние интерфейса после клика. R03 означает появление исходящего, R06 означает очистку поля, R05 сообщает об ошибке. F указывает на проблему с Firefox, доступом или состоянием задачи. Подробнее в [описании конфиденциальности](PRIVACY.md).
+
+С версии 0.9.2 расширение ждёт появления строки личного чата перед подключением. Если TikTok в это время меняет страницу, в отчёте может появиться T11. Когда список готов, расширение подключается (T05) и проверяет аккаунт. T06 означает, что чаты загружены.
+
+Если уже после подключения связь оборвалась, расширение может ещё дважды подключиться к той же вкладке (T08) при загрузке списка или открытии диалога. Если страница продолжает перезагружаться или не отвечает (T09), проверь, открываются ли [личные сообщения](https://www.tiktok.com/messages) в обычном окне Firefox.
+
+S06 означает, что во время отправки связь оборвалась или истекло время ожидания. Сообщение могло уйти. Расширение останавливает задачу и сохраняет отметку о попытке для «Авто». Перед ручным повтором проверь этот чат.
 
 В строке S05 значение `outgoing-marked` означает, что рядом с новым исходящим есть значок `dm-warning`. Сам по себе он не указывает на сбой. Значение `conflict` означает, что одновременно обнаружены признаки успешной отправки и ошибки.
 

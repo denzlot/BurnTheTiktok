@@ -18,6 +18,7 @@ const editor = editorBuild.output[0].code;
 const html = await readFile('tests/mock.html','utf8');
 let scenario = 'normal';
 let partialLoads = 0;
+let messageLoads = 0;
 const events = [];
 const app = createServer(async (req,res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -43,7 +44,23 @@ const app = createServer(async (req,res) => {
     if (scenario === 'slow') await new Promise(resolve => setTimeout(resolve,22000));
     if (scenario === 'normal') await new Promise(resolve => setTimeout(resolve,850));
     res.setHeader('Content-Type','text/html; charset=utf-8');
-    const mode = scenario === 'recoverInbox' && partialLoads++ === 0 ? 'oneRow' : scenario;
+    ++messageLoads;
+    if (scenario === 'reloadLoop' || (['reloadOnce','reloadOther'].includes(scenario) && messageLoads === 1) || scenario === 'redirectLogin') {
+      const action = scenario === 'redirectLogin' ? "location.replace('/login')" : 'location.reload()';
+      return res.end(`<!doctype html><div data-e2e="dm-new-conversation-list">
+        <div data-e2e="dm-new-conversation-item" id="more-action-icon-0:1:9999999:1234500">
+          <span data-e2e="dm-new-conversation-nickname"></span>
+        </div></div>
+        <script>fetch('/delay/2').then(() => ${action})</script>`);
+    }
+    if (scenario === 'loginOnly' || scenario === 'captchaOnly') {
+      const marker = scenario === 'loginOnly' ? 'dataset.e2e="login-modal"' : 'id="captcha_container"';
+      return res.end(`<!doctype html><body><script>fetch('/delay/2').then(() => document.body.${marker})</script>`);
+    }
+    let mode = scenario;
+    if (scenario === 'recoverInbox' && partialLoads++ === 0) mode = 'oneRow';
+    if (scenario === 'reloadOther') mode = 'other';
+    if (scenario === 'reloadSecond' && messageLoads > 1) mode = 'videos';
     res.end(html.replace('SCENARIO', mode));
   } else { res.writeHead(404); res.end(); }
 });
@@ -194,13 +211,95 @@ try {
     scenario='draftjs';
     const {measure} = await import('./measure.mjs');
     await measure({driver,harness,open,click,events});
-  } else await exerciseInterface(manifest);
+  } else if (process.argv.includes('--reconnect')) await exerciseReconnect();
+  else await exerciseInterface(manifest);
 } catch (e) {
   if (driver) console.error(await driver.getCurrentUrl().catch(()=>null),await code('return document.body?.innerText?.slice(0,850)').catch(e=>String(e)));
   throw e;
 } finally {
   if (driver) await driver.quit();
   app.close();
+}
+
+async function exerciseReconnect() {
+  const log = async () => (await harness({report:true})).lines.join('\n');
+  async function discover(mode) {
+    scenario = mode;
+    messageLoads = 0;
+    assert.ok((await invoke({kind:'discover'})).ok);
+    await finished();
+    return view();
+  }
+  const {inbox} = await discover('reloadOnce');
+  assert.equal(inbox?.chats.length,6,await log());
+  assert.equal(messageLoads,2);
+  assert.match(await log(),/T03[^]*T04[^]*T05[^]*T06/);
+  assert.doesNotMatch(await log(),/T08|A15/);
+  assert.equal((await log()).match(/T04/g)?.length,1,await log());
+  assert.equal((await log()).match(/T01/g)?.length,1);
+  assert.equal(await harness({tabs:true}),0);
+  console.log('PASS one connection after early document reload\n' + await log());
+  const sample = {owner:inbox.owner,build:(await view()).state.build,friends:inbox.chats.slice(0,1)};
+  const recipient = sample.friends[0].id;
+  await harness({state:sample});
+  await open('popup');
+  messageLoads = 0;
+  await start();
+  assert.equal((await view()).state.entries[recipient]?.status,'sent',await log());
+  assert.match(await log(),/T05[^]*S01/);
+  assert.doesNotMatch(await log(),/T08|A15/);
+  assert.equal((await log()).match(/T05/g)?.length,1,await log());
+  assert.deepEqual(events.map(e=>e.n),[0]);
+  assert.equal(messageLoads,2);
+  console.log('PASS reconnect before sending, one click');
+  await open('options');
+  events.length = 0;
+  await harness({state:{...sample,friends:inbox.chats.slice(0,2)}});
+  scenario = 'reloadSecond';
+  messageLoads = 0;
+  await open('popup');
+  await start();
+  assert.match(await log(),/R03[^]*C01[^]*T08[^]*R03/);
+  assert.deepEqual(events.map(e=>e.n),[0,1]);
+  await open('options');
+  events.length = 0;
+  scenario = 'reloadOther';
+  messageLoads = 0;
+  await harness({state:sample});
+  await open('popup');
+  await start();
+  assert.match((await view()).state.notice,/Сменился аккаунт/,await log());
+  assert.equal(events.length,0);
+  assert.equal((await harness({local:true})).state.today,undefined);
+  console.log('PASS reconnect for next recipient without replay, changed account rejected');
+  await open('options');
+  await harness({state:{...sample,auto:[recipient]}});
+  scenario = 'reloadOnClick';
+  await invoke({kind:'testStartup'});
+  await finished();
+  assert.equal((await view()).state.entries[recipient]?.status,'unknown',await log());
+  assert.match(await log(),/S04[^]*S06/);
+  assert.doesNotMatch(await log(),/T08/);
+  assert.deepEqual((await harness({local:true})).state.today.ids,[recipient]);
+  await invoke({kind:'testStartup'});
+  assert.equal((await view()).busy,undefined);
+  assert.deepEqual(events.map(e=>e.n),[0]);
+  console.log('PASS no replay after disconnect at commit or on next Auto');
+  events.length = 0;
+  await harness({state:sample});
+  assert.match((await discover('redirectLogin')).state.notice,/T10/,await log());
+  assert.equal(messageLoads,1);
+  for (const [mode,expected] of [['loginOnly',/вход/i],['captchaOnly',/проверк/i]]) {
+    assert.match((await discover(mode)).state.notice,expected,await log());
+    assert.equal(messageLoads,1);
+    assert.doesNotMatch(await log(),/A15|T08|T11/);
+  }
+  assert.match((await discover('reloadLoop')).state.notice,/T09/,await log());
+  assert.doesNotMatch(await log(),/T04|T05|T08|A15/);
+  assert.equal((await log()).match(/T11/g)?.length,2,await log());
+  assert.equal(await harness({tabs:true}),0);
+  assert.equal(events.length,0);
+  console.log('PASS login redirect and bounded reload loop');
 }
 
 async function exerciseInterface(manifest) {
@@ -597,6 +696,7 @@ async function exerciseInterface(manifest) {
   assert.equal((await harness({local:true})).state.streaks[ids[0]].days,5);
   console.log('PASS next-day Auto, blank fallback, streak increases exactly once');
   events.length = 0;
+  await exerciseReconnect();
   await harness({state:{...sample,auto:ids}});
   assert.equal(await harness({revoke:true}), true);
   await invoke({kind:'testStartup'});
